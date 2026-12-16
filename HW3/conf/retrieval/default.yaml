@@ -1,0 +1,9 @@
+lexical_weight: 0.0
+chunk_size: 700
+chunk_overlap: 100
+top_k: 6
+candidate_multiplier: 3
+candidate_min: 10
+candidate_max: 60
+memory_top_k: 5
+history_limit: 8

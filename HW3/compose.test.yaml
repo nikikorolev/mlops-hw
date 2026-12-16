@@ -1,0 +1,13 @@
+services:
+  domain:
+    environment:
+      EMBEDDING_MODE: hash
+      ENABLE_TEST_FAULTS: "1"
+  agent:
+    build:
+      target: test
+    ports: !reset []
+    environment:
+      EMBEDDING_MODE: hash
+      LLM_MODE: fake
+      ENABLE_TEST_FAULTS: "1"

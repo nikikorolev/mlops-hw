@@ -1,0 +1,74 @@
+name: nimbusdesk-agent
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.0-pg16
+    environment:
+      POSTGRES_DB: nimbus
+      POSTGRES_USER: nimbus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nimbus -d nimbus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  domain:
+    build:
+      context: .
+      target: runtime
+    command: ["sh", "-c", "python -m nimbus.migrate && exec uvicorn nimbus.api.domain:app --host 0.0.0.0 --port 8001"]
+    environment:
+      DATABASE_URL: postgresql://nimbus:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/nimbus
+      TOKEN_ALICE: ${TOKEN_ALICE:?Set TOKEN_ALICE in .env}
+      TOKEN_ANTON: ${TOKEN_ANTON:?Set TOKEN_ANTON in .env}
+      TOKEN_OLGA: ${TOKEN_OLGA:?Set TOKEN_OLGA in .env}
+      TOKEN_BORIS: ${TOKEN_BORIS:?Set TOKEN_BORIS in .env}
+      EMBEDDING_MODE: ${EMBEDDING_MODE:-openai}
+      EMBEDDING_API_BASE: ${EMBEDDING_API_BASE:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health').read()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  agent:
+    build:
+      context: .
+      target: runtime
+    command: ["sh", "-c", "python -m nimbus.migrate && exec uvicorn nimbus.api.agent:app --host 0.0.0.0 --port 8000"]
+    volumes:
+      - ./results:/app/results
+    environment:
+      DATABASE_URL: postgresql://nimbus:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/nimbus
+      TOKEN_ALICE: ${TOKEN_ALICE:?Set TOKEN_ALICE in .env}
+      TOKEN_ANTON: ${TOKEN_ANTON:?Set TOKEN_ANTON in .env}
+      TOKEN_OLGA: ${TOKEN_OLGA:?Set TOKEN_OLGA in .env}
+      TOKEN_BORIS: ${TOKEN_BORIS:?Set TOKEN_BORIS in .env}
+      EMBEDDING_MODE: ${EMBEDDING_MODE:-openai}
+      EMBEDDING_API_BASE: ${EMBEDDING_API_BASE:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      DOMAIN_API_BASE: http://domain:8001
+      LLM_MODE: ${LLM_MODE:-openai}
+      LLM_API_BASE: ${LLM_API_BASE:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      AGENT_VARIANT: ${CONFIG:-baseline}
+    depends_on:
+      domain:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  db_data:

@@ -1,0 +1,4 @@
+# @package _global_
+# Candidate: the single explained change is the lexical reranking weight.
+retrieval:
+  lexical_weight: 0.25

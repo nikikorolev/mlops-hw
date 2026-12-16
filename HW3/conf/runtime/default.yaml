@@ -1,0 +1,6 @@
+max_steps: 6
+time_budget_s: 60
+model_timeout_s: 40
+max_input_bytes: 24000
+model_pool_workers: 8
+max_evidence_checks: 3

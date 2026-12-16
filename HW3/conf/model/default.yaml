@@ -1,0 +1,9 @@
+# Non-secret model parameters. Endpoints, model names and keys come from .env
+# (LLM_API_BASE / LLM_MODEL / LLM_API_KEY, EMBEDDING_*).
+llm:
+  temperature: 0
+  max_tokens: 1024
+  judge_max_tokens: 512
+  stream: true
+embedding:
+  max_dim: 2000
