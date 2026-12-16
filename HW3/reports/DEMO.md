@@ -21,12 +21,15 @@ make real-test
 ```bash
 DIALOG_ID=$(docker compose exec -T agent python -m nimbus.client dialog alice)
 docker compose exec agent python -m nimbus.client chat alice "$DIALOG_ID" 'Какой максимальный размер файла на Team?'
+docker compose exec agent python -m nimbus.client chat alice "$DIALOG_ID" 'Можно ли загрузить один файл размером 1025 МиБ на Team?'
 docker compose exec agent python -m nimbus.client chat alice "$DIALOG_ID" 'Проверь фактический тариф и текущий статус загрузки.'
 docker compose exec agent python -m nimbus.client chat alice "$DIALOG_ID" 'Покажи обращение T200.'
 ```
 
 Для исходных данных ожидаются: 1024 МиБ со ссылкой `[upload_limits v2]`;
+отказ для 1025 МиБ, поскольку 1025 > 1024, с той же ссылкой и без выдуманного статуса;
 Team, degraded и INC-17; сообщение о недоступности чужого обращения.
+Проверьте также 1024 МиБ (граница допускается) и 1025 МБ (это меньше 1024 МиБ).
 Состояние и трассу можно прочитать через `GET /requests/{request_id}` с тем же
 Bearer-токеном. CLI показывает request_id после ответа.
 

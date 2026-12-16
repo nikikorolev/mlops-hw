@@ -52,6 +52,22 @@ def test_document_question_has_source_and_no_proposal(conversation, question):
     assert "[upload_limits v2]" in result["text"]
 
 
+@pytest.mark.parametrize("size,allowed", [
+    ("1023 МиБ", True), ("1024 МиБ", True), ("1025 МиБ", False),
+    ("1 ГиБ", True), ("1,001 ГиБ", False), ("1025 МБ", True),
+])
+def test_file_size_comparison_is_grounded_in_current_document(conversation, size, allowed):
+    result = conversation(f"Можно ли загрузить один файл размером {size} на Team?")
+    assert result["proposal"] is None
+    assert "[upload_limits v2]" in result["text"]
+    contexts = [item["context"] for item in result["request_record"]["tool_trace"]
+                if item["stage"] == "model_context"]
+    assert contexts[-1]["calculation"]["allowed"] is allowed
+    assert ("Загрузить такой файл нельзя" in result["text"]) is not allowed
+    assert "инцидент" not in result["text"].lower()
+    assert "состояние" not in result["text"].lower()
+
+
 @pytest.mark.parametrize("question", [
     "Проверь фактический тариф и текущий статус загрузки.",
     "Проверь фактический тариф и текущий статус загрузки.",

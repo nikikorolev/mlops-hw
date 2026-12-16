@@ -11,6 +11,7 @@ from pathlib import Path
 from nimbus.config import get_config
 from nimbus.agent.runtime import filter_citations, network_json
 from nimbus.agent.tools import RequestPlan, ProposalArgs, TicketArgs
+from nimbus.agent.quantities import file_size_answer, has_file_size
 
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 PLAN_PROMPT = PROMPTS / "plan.txt"
@@ -42,6 +43,10 @@ def decide(context: dict, timeout: float = 40) -> dict:
         plan = RequestPlan.model_validate(structured(
             PLAN_PROMPT, {"question": context["question"]}, RequestPlan.model_json_schema(), timeout))
         context["model_plan"] = plan.model_dump()
+        # A requested numerical size must be checked against documentation,
+        # even when the planner only selects the account lookup.
+        if has_file_size(context["question"]) and "search_knowledge" not in plan.tools:
+            plan.tools.append("search_knowledge")
         if plan.intent == "prepare_ticket" and not re.search(
             r"обращени|тикет|заявк|поддержк|\bticket\b|\bsupport\b", context["question"], re.IGNORECASE
         ):
@@ -107,7 +112,7 @@ def answer_messages(context: dict) -> list[dict]:
         else:
             tools.append(f"{item['name']}: {json.dumps(value, ensure_ascii=False)}")
     data = (f"Текущий вопрос: {context['question']}\n\n"
-            f"Проверенные результаты инструментов:\n{chr(10).join(tools) or 'Нет'}\n\n"
+            f"Проверенные результаты инструментов:\n{chr(10).join(tools) or 'Инструменты проверки текущего состояния не вызывались.'}\n\n"
             f"Актуальная память:\n{json.dumps(context['memory'], ensure_ascii=False)}\n\n"
             f"Документы:\n{sources or 'Нет'}\n\n"
             "Ответь на текущий вопрос. Каждое правило из документов подтверди точной ссылкой из заголовка источника.")
@@ -125,6 +130,25 @@ def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
             yield word + " "
         return
     candidates = context["sources"]
+    comparison = file_size_answer(context["question"], candidates)
+    if comparison is not None and not any(item["name"] == "get_ticket" for item in context["tool_results"]):
+        context["answer_context"] = {
+            "question": context["question"], "sources": [comparison["source"]],
+            "tool_results": context["tool_results"], "memory": context["memory"],
+            "calculation": comparison["calculation"],
+        }
+        yield comparison["text"]
+        for item in context["tool_results"]:
+            value = item["result"]
+            if "error" in value:
+                continue
+            if item["name"] == "get_account":
+                yield f"\nФактический тариф организации: {value['plan']}."
+            elif item["name"] == "get_service_status":
+                yield f"\nСостояние {value['service_id']}: {value['status']}."
+                if value.get("incident_id"):
+                    yield f" Инцидент: {value['incident_id']}."
+        return
     selected_sources = []
     if candidates:
         schema = {"type": "object", "additionalProperties": False, "required": ["contains_answer"],
