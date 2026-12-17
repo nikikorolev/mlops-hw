@@ -1,10 +1,10 @@
-"""SQLAlchemy Core table definitions (single source of truth for the schema).
+"""Определения таблиц SQLAlchemy Core, служащие источником истины для схемы.
 
-Two logical schemas live in one PostgreSQL instance, as required by the assignment:
-the synthetic NimbusDesk domain state under schema ``domain`` and the agent's own
-storage (knowledge index, dialogs, memory, proposals) in the default ``public``
-schema. Vector columns use ``pgvector.sqlalchemy.Vector`` without a fixed dimension
-so the embedding model can be swapped (re-seed after a change).
+По условию задания один экземпляр PostgreSQL содержит две логические схемы.
+Предметные данные учебного NimbusDesk находятся в ``domain``, а хранилище агента
+с индексом знаний, диалогами, памятью и проектами обращений находится в ``public``.
+Векторные столбцы используют ``pgvector.sqlalchemy.Vector`` без фиксированной
+размерности для смены модели эмбеддингов. После смены нужна повторная индексация.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
-# Domain (synthetic NimbusDesk state) -------------------------------------------------
+# Предметные данные учебного NimbusDesk.
 domain_meta = MetaData(schema="domain")
 
 identities = Table(
@@ -77,7 +77,7 @@ tickets = Table(
     Column("request_hash", Text, nullable=True),
 )
 
-# Knowledge index (public) ------------------------------------------------------------
+# Индекс общедоступных знаний.
 meta = MetaData()
 
 knowledge_documents = Table(
@@ -114,7 +114,7 @@ knowledge_chunks = Table(
 )
 Index("knowledge_chunks_model_idx", knowledge_chunks.c.embedding_model)
 
-# Dialogs, requests, messages ---------------------------------------------------------
+# Диалоги, запросы и сообщения.
 dialogs = Table(
     "dialogs",
     meta,
@@ -167,7 +167,7 @@ messages = Table(
 )
 Index("messages_dialog_idx", messages.c.dialog_id, messages.c.created_at)
 
-# Memory ------------------------------------------------------------------------------
+# Память.
 memory_facts = Table(
     "memory_facts",
     meta,
@@ -193,7 +193,7 @@ memory_index = Table(
 )
 Index("memory_index_model_idx", memory_index.c.embedding_model)
 
-# Proposals and confirmation attempts -------------------------------------------------
+# Проекты обращений и попытки подтверждения.
 proposals = Table(
     "proposals",
     meta,

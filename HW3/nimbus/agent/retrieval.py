@@ -1,4 +1,4 @@
-"""Versioned public-document indexing and pgvector search on SQLAlchemy Core."""
+"""Индексация версий общедоступных документов и поиск pgvector через SQLAlchemy Core."""
 from __future__ import annotations
 
 import hashlib
@@ -42,7 +42,7 @@ def tokens(value: str) -> set[str]:
 
 def embed(text: str) -> list[float]:
     if os.getenv("EMBEDDING_MODE") == "hash":
-        # Test fixture only. Real evaluation must use EMBEDDING_MODEL.
+        # Только для тестов. Реальная оценка должна использовать EMBEDDING_MODEL.
         values = [0.0] * 256
         for token in re.findall(r"[^\W_]+", text.lower(), re.UNICODE):
             digest = hashlib.sha256(token.encode()).digest()
@@ -82,7 +82,7 @@ def chunks(text: str, size: int = 700, overlap: int = 100):
 
 
 def index_documents(conn: Connection, documents: list[dict], replace_corpus: bool = False) -> dict:
-    """Index current public documents; caller owns the transaction (commit/rollback)."""
+    """Индексирует актуальные общедоступные документы. Вызывающий код подтверждает или отменяет транзакцию."""
     active = [d for d in documents if d["scope"] == "public" and d["status"] == "current"]
     selected: dict[str, dict] = {}
     for doc in active:

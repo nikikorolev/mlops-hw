@@ -1,4 +1,4 @@
-"""README contracts: named dialogs, durable retries and explicit confirmation keys."""
+"""Проверки требований README: именованные диалоги, сохраненные повторы и ключи подтверждения."""
 import json
 import os
 import re

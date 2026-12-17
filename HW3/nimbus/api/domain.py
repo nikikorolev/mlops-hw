@@ -1,8 +1,8 @@
-"""NimbusDesk domain HTTP API (synthetic external system) on SQLAlchemy Core.
+"""Предметный HTTP API NimbusDesk на SQLAlchemy Core, имитирующий внешнюю систему.
 
-Reads the given service state and persists new tickets. Supports the idempotent
-write contract (repeat after a lost response returns the same ticket_id) and an
-opt-in fault injection used only by the contract tests.
+Читает выданные предметные данные и сохраняет новые обращения. Повтор записи после
+потери ответа возвращает тот же ticket_id. Управляемый сбой включается отдельно
+и используется только для контрактных проверок.
 """
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def create_ticket(
             raise HTTPException(status.HTTP_409_CONFLICT, "Idempotency key already used for another request")
         ticket_id = existing["ticket_id"]
         conn.commit()
-    # The write is committed; a lost response is simulated afterwards so a retry replays.
+    # Запись уже подтверждена. Затем имитируем потерю ответа, чтобы повтор вернул ту же запись.
     if x_fault_after_write == "1" and os.getenv("ENABLE_TEST_FAULTS") == "1":
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Simulated response loss after ticket commit")
     return {"ticket_id": ticket_id}

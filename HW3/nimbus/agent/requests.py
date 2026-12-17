@@ -1,4 +1,4 @@
-"""Persistent request identity; keys never replace authentication."""
+"""Постоянные идентификаторы запросов. Ключи повторов не заменяют аутентификацию."""
 import hashlib
 import json
 

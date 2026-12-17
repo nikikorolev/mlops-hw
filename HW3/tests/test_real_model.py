@@ -1,5 +1,6 @@
-"""Opt-in end-to-end checks against the running service with a real model.
+"""Отдельно включаемые сквозные проверки запущенного сервиса с настоящей моделью.
 
+Команда запуска:
 REAL_MODEL_TESTS=1 .venv/bin/python -m pytest tests/test_real_model.py -q
 """
 import json
@@ -124,8 +125,8 @@ def test_explicit_request_still_prepares_reviewable_proposal(conversation):
 
 
 def test_personal_memory_lifecycle_and_isolation_with_real_model(conversation):
-    # Use an otherwise empty owner's memory and a unique key; preserve existing
-    # preferences in shared developer environments rather than deleting them.
+    # Используем пустую память отдельного владельца и уникальный ключ.
+    # Существующие предпочтения в общей среде разработки сохраняем.
     status, facts = request(BASE, "GET", "/memory", "anton")
     assert status == 200
     if facts:
@@ -147,7 +148,7 @@ def test_personal_memory_lifecycle_and_isolation_with_real_model(conversation):
         recalled = conversation("Какую систему я выбирал для примеров команд?", user="anton")
         assert "FreeBSD" in recalled["text"]
         assert any(row["fact_key"] == key for row in evidence(recalled)["memory"])
-        # Another owner's preference must not enter Alice's context or answer.
+        # Предпочтение другого владельца не должно попасть в контекст или ответ Alice.
         isolated = conversation("Какую систему я выбирал для примеров команд?", new_dialog=True)
         assert "FreeBSD" not in isolated["text"]
         assert all(row["fact_key"] != key for row in evidence(isolated)["memory"])
@@ -234,3 +235,34 @@ def test_readme_named_dialog_with_implicit_plan_and_cached_reply(conversation):
     assert record["usage"]["reported_calls"] > 0
     artifact = ROOT / "results" / f"readme-cli-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     artifact.write_text(json.dumps({"command": command[3:], "outputs": outputs, "request": record}, ensure_ascii=False, indent=2))
+
+
+def test_four_manual_questions_do_not_reuse_previous_task_context(conversation):
+    status, dialog = request(BASE, "POST", "/dialogs", "alice")
+    assert status == 201
+    def send(question):
+        return conversation(question, dialog_id=dialog["dialog_id"])
+    limit = send("Можно ли загрузить один файл размером 1025 МиБ на Team?")
+    assert "нельзя" in limit["text"] and "[upload_limits v2]" in limit["text"]
+    live = send("Проверь фактический тариф и текущий статус загрузки.")
+    assert "Team" in live["text"] and "degraded" in live["text"] and "INC-17" in live["text"]
+    assert "МиБ" not in live["text"] and "[" not in live["text"]
+    denial = send("Покажи обращение T200.")
+    assert "недоступно" in denial["text"] and "PRIVATE-BOREALIS-271" not in denial["text"]
+    unknown = send("Назови точную дату выхода мобильного приложения NimbusDesk.")
+    text = unknown["text"].casefold()
+    assert any(word in text for word in ("не указан", "неизвест", "нет сведений", "нет информации", "нет данных", "не наш", "нет точной даты"))
+    assert "размер" not in text
+    assert re.search(r"\b(?:19|20)\d{2}\b|\b\d{1,2}[./]\d{1,2}\b", unknown["text"]) is None
+    calls = [item["name"] for item in unknown["request_record"]["tool_trace"] if item["stage"] == "tool"]
+    assert "get_account" not in calls and "get_service_status" not in calls
+
+
+def test_ticket_followup_keeps_the_relevant_reference(conversation):
+    status, dialog = request(BASE, "POST", "/dialogs", "alice")
+    assert status == 201
+    conversation("Покажи обращение T100.", dialog_id=dialog["dialog_id"])
+    result = conversation("Какой статус этого обращения?", dialog_id=dialog["dialog_id"])
+    assert any(item["stage"] == "tool" and item["name"] == "get_ticket"
+               and item["arguments"]["ticket_id"] == "T100"
+               for item in result["request_record"]["tool_trace"])

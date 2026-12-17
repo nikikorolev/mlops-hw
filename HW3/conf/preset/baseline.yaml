@@ -1,4 +1,4 @@
 # @package _global_
-# Baseline: pure embedding proximity, no lexical reranking.
+# Baseline: только близость эмбеддингов без лексического переранжирования.
 retrieval:
   lexical_weight: 0.0

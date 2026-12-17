@@ -1,4 +1,4 @@
-"""Regressions for the defects found during the assignment audit."""
+"""Проверки исправлений ошибок, найденных при проверке задания."""
 import json
 import threading
 import time
@@ -48,7 +48,7 @@ def test_plan_runs_each_tool_once_and_ignores_old_proposals(monkeypatch):
         assert decide(context) == {"action": "final"}
         assert decide(context) == {"action": "final"}
         assert planner.call_count == 1
-        assert planner.call_args.args[1] == {"question": context["question"], "history": context["history"]}
+        assert planner.call_args.args[1] == {"question": context["question"], "history": []}
 
 
 def test_opening_a_link_cannot_become_a_support_proposal(monkeypatch):
@@ -207,13 +207,45 @@ def test_new_draft_cannot_be_redirected_to_a_ticket_from_history(monkeypatch):
     assert context["plan"]["tools"] == []
 
 
-def test_ticket_followup_can_resolve_a_real_reference_from_history(monkeypatch):
+@pytest.mark.parametrize("model_reference", ["T100", "T100,"])
+def test_ticket_followup_can_resolve_a_real_reference_from_history(monkeypatch, model_reference):
     monkeypatch.setenv("LLM_MODE", "openai")
     context = {"question": "Какой статус этого обращения?", "history": [{"role": "user", "content": "Покажи T100"}]}
     with patch("nimbus.agent.model.structured", return_value={
-        "tools": ["get_ticket"], "ticket_id": "T100", "intent": "answer",
+        "tools": ["get_ticket"], "ticket_id": model_reference, "intent": "answer",
     }):
         assert decide(context) == {"action": "tool", "name": "get_ticket", "arguments": {"ticket_id": "T100"}}
+
+
+def test_standalone_question_cannot_inherit_previous_tools(monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "openai")
+    context = {"question": "Назови точную дату выхода приложения.", "history": [
+        {"role": "user", "content": "Проверь тариф и статус загрузки"},
+        {"role": "assistant", "content": "Team, degraded, INC-17"}]}
+    with patch("nimbus.agent.model.structured", return_value={
+        "intent": "answer", "tools": ["search_knowledge"], "ticket_id": "",
+    }) as planner:
+        assert decide(context)["name"] == "search_knowledge"
+    assert planner.call_args.args[1] == {"history": [], "question": context["question"]}
+
+
+def test_api_only_answer_cannot_include_old_file_limits(monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "openai")
+    monkeypatch.setenv("LLM_MODEL", "test")
+    context = {"question": "Проверь фактический тариф и текущий статус загрузки.", "memory": [],
+               "history": [{"role": "user", "content": "Можно загрузить файл 1025 МиБ?"}],
+               "plan": {"intent": "answer", "tools": ["get_account", "get_upload_status"]},
+               "sources": [{"document_id": "limits", "version": 2, "text": "Лимит 1024 МиБ"}],
+               "tool_results": [{"name": "get_account", "result": {
+                   "plan": "Team", "region": "eu", "storage_used_gib": 480, "storage_limit_gib": 500}}]}
+    with patch("nimbus.agent.model.structured") as selector, \
+         patch("nimbus.agent.model.provider_stream", return_value=iter(["Тариф Team."])) as generator:
+        text = "".join(stream_answer(context, ""))
+    selector.assert_not_called()
+    prompt = generator.call_args.args[0]["messages"][1]["content"]
+    assert "1024" not in prompt and "1025" not in prompt
+    assert prompt.index("Текущий вопрос:") > prompt.index("Проверенные результаты")
+    assert text == "Тариф Team."
 
 
 def test_citation_filter_handles_split_stream():
@@ -267,7 +299,7 @@ def test_without_evidence_answerer_does_not_invent_service_facts(monkeypatch):
     monkeypatch.setenv("LLM_MODE", "openai")
     context = {"question": "Когда выйдет мобильное приложение?", "memory": [], "tool_results": [], "sources": []}
     with patch("nimbus.agent.model.provider_stream") as generator:
-        assert "не нашёл оснований" in "".join(stream_answer(context, ""))
+        assert "нет точной даты" in "".join(stream_answer(context, ""))
         generator.assert_not_called()
 
 
@@ -276,7 +308,8 @@ def test_missing_fact_answer_does_not_append_irrelevant_selected_references(monk
     monkeypatch.setenv("LLM_MODE", "openai")
     monkeypatch.setenv("LLM_MODEL", "test")
     context = {"question": "Когда выйдет новая функция?", "memory": [], "tool_results": [],
-               "sources": [{"document_id": "existing_feature", "version": 2, "text": "Инструкция по существующей функции"}]}
+               "sources": [{"document_id": "existing_feature", "version": 2,
+                            "text": "Инструкция по существующей функции. Обновлено 2024-01-15."}]}
     with patch("nimbus.agent.model.structured", return_value={"contains_answer": True}), \
          patch("nimbus.agent.model.provider_stream", return_value=iter([reply])):
         text = "".join(stream_answer(context, ""))

@@ -1,4 +1,4 @@
-"""Bounded agent loop with trusted identity, validated tools and proposal creation."""
+"""Цикл агента с ограничениями, доверенной идентификацией, проверкой инструментов и подготовкой обращений."""
 from __future__ import annotations
 
 import json
@@ -47,7 +47,7 @@ def _unlock(conn: Connection, dialog_id: UUID) -> None:
 
 
 def run(conn, user, bearer, dialog_id, question, *, client_key=None, key_lock_already_held=False, **kwargs):
-    """Serialize equal client keys across dialogs before running any model or tool."""
+    """Последовательно обрабатывает одинаковые клиентские ключи в разных диалогах до вызова модели или инструмента."""
     if client_key is None:
         return _run(conn, user, bearer, dialog_id, question, **kwargs)
     owned = conn.execute(select(dialogs.c.dialog_id).where(
@@ -117,7 +117,7 @@ def _run(
                     if stop.is_set():
                         break
                     queue.put(("text", piece))
-            except Exception as error:  # noqa: BLE001 - surfaced to the caller below
+            except Exception as error:  # noqa: BLE001 - ниже ошибка передается вызывающему коду
                 queue.put(("error", error))
             finally:
                 queue.put(("done", None))
@@ -268,8 +268,8 @@ def _run(
                     emit_text(result["answer"])
                 break
             if action == "final":
-                # Generate the answer once, from the current question and actual
-                # evidence. Completed tasks and proposals from history are excluded.
+                # Формируем ответ один раз на основе текущего вопроса и актуальных
+                # данных. Завершенные задачи и проекты из истории исключаем.
                 pieces = []
                 for piece in filter_citations(interruptible_stream(context, command.get("answer", "")), context["sources"]):
                     if stream_mode:
@@ -320,7 +320,7 @@ def _run(
         )
         conn.commit()
         return {"request_id": str(request_id), "state": state, "answer": "Обработка прервана."}
-    except Exception as error:  # dependency/model failures end in a terminal state
+    except Exception as error:  # Ошибки зависимостей и модели завершают запрос с конечным состоянием.
         conn.rollback()
         measured_values = usage_values()
         conn.execute(

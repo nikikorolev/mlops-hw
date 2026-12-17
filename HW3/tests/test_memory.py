@@ -1,4 +1,4 @@
-"""Check owner-scoped dialogs and memory, including post-restart persistence."""
+"""Проверка изоляции диалогов и памяти по владельцу, включая сохранность после перезапуска."""
 import os
 import urllib.error
 import urllib.request

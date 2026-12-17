@@ -1,6 +1,6 @@
 FROM python:3.12.9-slim AS runtime
 
-# uv provides reproducible installs from pyproject.toml + uv.lock.
+# uv воспроизводимо устанавливает зависимости из pyproject.toml и uv.lock.
 COPY --from=ghcr.io/astral-sh/uv:0.12.15 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
@@ -9,11 +9,11 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     PATH="/app/.venv/bin:$PATH"
 
-# Install dependencies first (cache-friendly), without the project itself.
+# Сначала устанавливаем зависимости без проекта для повторного использования кеша.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 
-# Application code and versioned assets.
+# Код приложения и файлы под контролем версий.
 COPY nimbus ./nimbus
 COPY conf ./conf
 COPY data ./data

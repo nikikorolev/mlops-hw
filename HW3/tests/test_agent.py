@@ -1,4 +1,4 @@
-"""Contract checks with a simulated model and deterministic test embeddings."""
+"""Контрактные проверки с имитатором модели и детерминированными тестовыми эмбеддингами."""
 import json
 import os
 import urllib.error
@@ -57,7 +57,7 @@ def test_contract():
     status, first = api("POST", f"/proposals/{proposal_id}/confirm", alice, {"confirm": True})
     assert status == 200 and first.get("ticket_id"), (status, first)
     assert api("POST", f"/proposals/{proposal_id}/confirm", alice, {"confirm": True}) == (200, first)
-    # A changed proposal requires a new confirmation, the old ID must be rejected.
+    # Измененный проект требует нового подтверждения. Старый идентификатор отклоняется.
     with connect(database_url()) as conn:
         original = run(conn, user, f"Bearer {alice}", dialog_id, "Подготовь обращение: первый текст")
         changed = run(conn, user, f"Bearer {alice}", dialog_id, "Подготовь обращение: изменённый текст")

@@ -1,4 +1,4 @@
-"""Per-request provider usage. Missing usage is unknown, never estimated tokens."""
+"""Учет токенов провайдера для каждого запроса. При отсутствии статистики число токенов неизвестно."""
 import os
 import threading
 from contextlib import contextmanager

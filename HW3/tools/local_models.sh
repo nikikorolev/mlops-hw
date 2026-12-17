@@ -77,7 +77,7 @@ case "${1:-}" in
     up|run)
         command -v llama-server >/dev/null || { echo 'Install llama.cpp first' >&2; exit 1; }
         [[ -f "$project_dir/.env" ]] || { echo 'Run make env first' >&2; exit 1; }
-        # .env is generated locally and contains shell-safe token_urlsafe values.
+        # Файл .env создается локально и содержит безопасные для оболочки значения token_urlsafe.
         set -a
         source "$project_dir/.env"
         set +a

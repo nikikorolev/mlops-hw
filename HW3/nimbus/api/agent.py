@@ -1,4 +1,4 @@
-"""User-facing agent API: dialogs, SSE streaming, memory and proposal confirmation."""
+"""Пользовательский API агента: диалоги, поток SSE, память и подтверждение проектов обращений."""
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +47,7 @@ def health(conn: ConnDep) -> dict:
     return {"status": "ok"}
 
 
-# --- dialogs -------------------------------------------------------------------------
+# Диалоги.
 @app.post("/dialogs", status_code=201)
 def create_dialog(user: UserDep, conn: ConnDep, body: DialogInput | None = None) -> dict:
     dialog_id = uuid4()
@@ -90,7 +90,7 @@ def get_dialog(dialog_id: UUID, user: UserDep, conn: ConnDep) -> dict:
     return {**dict(row), "messages": [dict(m) for m in msgs]}
 
 
-# --- chat / stream -------------------------------------------------------------------
+# Сообщения и потоковая выдача.
 @app.post("/dialogs/{dialog_id}/chat")
 def chat(dialog_id: UUID, body: ChatInput, authorization: AuthHeader, user: UserDep, conn: ConnDep,
          idempotency_key: ClientKey = None) -> dict:
@@ -182,7 +182,7 @@ async def stream_chat(
                     worker_conn.commit()
                     worker_conn.close()
             result = await asyncio.to_thread(execute)
-        except Exception:  # noqa: BLE001 - surfaced as a terminal state to the client
+        except Exception:  # noqa: BLE001 - клиент получает конечное состояние запроса
             result = {"request_id": str(request_id), "state": "failed", "answer": "Внутренняя ошибка."}
         emit("done", result)
 
@@ -233,7 +233,7 @@ def get_request(request_id: UUID, user: UserDep, conn: ConnDep) -> dict:
     return dict(row)
 
 
-# --- proposals / confirmation --------------------------------------------------------
+# Проекты обращений и подтверждение.
 def _record_attempt(conn, proposal_id: UUID, state: str, ticket_id: str | None = None) -> None:
     conn.execute(insert(confirmation_attempts).values(
         attempt_id=uuid4(), proposal_id=proposal_id, status=state, ticket_id=ticket_id))
@@ -310,7 +310,7 @@ def confirm_proposal(
     conn.execute(update(proposals).where(proposals.c.proposal_id == proposal_id)
                  .values(confirmed_at=func.coalesce(proposals.c.confirmed_at, func.now())))
     conn.commit()
-    # Concurrent retries use the same immutable proposal and domain idempotency key.
+    # Одновременные повторы используют один неизменяемый проект и ключ идемпотентности предметного API.
     try:
         result = domain_request("POST", "/tickets", authorization, row["ticket_data"],
                                 f"proposal:{proposal_id}", fault_after_write=fault)
@@ -328,7 +328,7 @@ def confirm_proposal(
     return {"ticket_id": result["ticket_id"], "proposal_id": str(proposal_id)}
 
 
-# --- memory --------------------------------------------------------------------------
+# Память.
 @app.put("/memory/{key}")
 def put_memory(key: str, body: MemoryInput, user: UserDep, conn: ConnDep) -> dict:
     if not 1 <= len(key) <= 100:

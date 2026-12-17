@@ -1,4 +1,4 @@
-# Non-secret model parameters. Endpoints, model names and keys come from .env
+# Параметры модели без секретов. Адреса API, имена моделей и ключи берутся из .env
 # (LLM_API_BASE / LLM_MODEL / LLM_API_KEY, EMBEDDING_*).
 llm:
   temperature: 0

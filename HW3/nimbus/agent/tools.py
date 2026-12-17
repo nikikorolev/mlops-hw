@@ -1,4 +1,4 @@
-"""Validated agent tools. Identity always comes from trusted authentication."""
+"""Проверяемые инструменты агента. Пользователь всегда определяется доверенным кодом аутентификации."""
 from __future__ import annotations
 
 import json
@@ -52,8 +52,8 @@ SCHEMAS = {
 
 
 class RequestPlan(StrictArgs):
-    # Choose the purpose before choosing tools; a knowledge search must not
-    # predetermine whether the answer is about documentation or personal memory.
+    # Сначала выбираем цель, затем инструменты. Поиск знаний не должен
+    # заранее определять, относится ответ к документации или личной памяти.
     intent: Literal["answer", "recall_memory", "prepare_ticket", "revise_ticket"]
     tools: list[Literal["search_knowledge", "get_account", "get_upload_status",
                         "get_auth_status", "get_search_status", "get_ticket"]] = Field(max_length=5)

@@ -1,4 +1,4 @@
-"""Request budget shared by the planner, embeddings and HTTP tools."""
+"""Общий бюджет запроса для планировщика, эмбеддингов и HTTP-инструментов."""
 import json
 import os
 import re
@@ -86,7 +86,7 @@ def redact(value):
 
 
 def fit_context(context: dict, max_bytes: int) -> dict:
-    """Trim whole history pairs first, then least relevant facts and documents."""
+    """Сначала удаляет целые пары истории, затем наименее релевантные факты и документы."""
     while len(json.dumps(context, ensure_ascii=False, default=str).encode()) > max_bytes:
         if context["history"]:
             del context["history"][:2]
@@ -100,7 +100,7 @@ def fit_context(context: dict, max_bytes: int) -> dict:
 
 
 def filter_reasoning(pieces):
-    """Hide inline reasoning blocks and orphan tags across provider deltas."""
+    """Скрывает блоки рассуждений и отдельные теги, даже если они разделены между фрагментами потока."""
     tags = ("<think>", "</think>")
     pending = ""
     depth = 0
@@ -129,11 +129,11 @@ def filter_reasoning(pieces):
                 if not depth:
                     yield pending[0]
                 pending = pending[1:]
-    # An unfinished control tag or reasoning block is deliberately withheld.
+    # Незавершенный управляющий тег или блок рассуждений не выдается пользователю.
 
 
 def filter_citations(pieces, sources: list[dict]):
-    """Check citations even when provider deltas split a reference in the middle."""
+    """Проверяет ссылки, даже если провайдер разделил ссылку между фрагментами потока."""
     allowed = {(source["document_id"], str(source["version"])) for source in sources}
     pending = ""
     for piece in pieces:

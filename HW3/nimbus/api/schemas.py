@@ -1,4 +1,4 @@
-"""Pydantic request/response schemas shared by the domain and agent APIs."""
+"""Общие схемы запросов и ответов Pydantic для предметного API и API агента."""
 from __future__ import annotations
 
 from typing import Literal
@@ -9,7 +9,7 @@ ServiceId = Literal["upload", "auth", "search"]
 Priority = Literal["P1", "P2", "P3"]
 
 
-# --- domain: tickets -----------------------------------------------------------------
+# Предметный API: обращения.
 class TicketCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     service_id: ServiceId
@@ -50,7 +50,7 @@ class ServiceStatusOut(BaseModel):
     description: str
 
 
-# --- agent: dialogs / chat -----------------------------------------------------------
+# API агента: диалоги и сообщения.
 class DialogInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
@@ -61,7 +61,7 @@ class ChatInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-# --- agent: memory -------------------------------------------------------------------
+# API агента: память.
 class MemoryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     content: str = Field(min_length=1, max_length=2000)
@@ -73,7 +73,7 @@ class SearchInput(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
 
 
-# --- agent: proposals / confirmation -------------------------------------------------
+# API агента: проекты обращений и подтверждение.
 class ConfirmInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirm: bool

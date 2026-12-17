@@ -1,1 +1,1 @@
-"""HTTP API layer: two FastAPI services (domain + agent), auth deps and schemas."""
+"""Слой HTTP API: сервисы предметной области и агента, зависимости авторизации и схемы."""

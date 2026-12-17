@@ -1,7 +1,7 @@
-"""Shared FastAPI dependencies: a Core connection and trusted token identity.
+"""Общие зависимости FastAPI: соединение Core и доверенная идентификация по токену.
 
-Identity is resolved by trusted server code from the Bearer token; the model never
-supplies ``user_id``/``tenant_id``. Tokens are opaque values read from the environment.
+Доверенный серверный код определяет пользователя по Bearer-токену. Модель не задает
+``user_id`` и ``tenant_id``. Значения токенов считываются из окружения.
 """
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ from sqlalchemy.engine import Connection
 from nimbus.storage.db import engine
 from nimbus.storage.models import identities
 
-# The four synthetic coursework users; tokens come from TOKEN_<NAME> in the environment.
+# Четыре учебных пользователя. Токены берутся из переменных окружения TOKEN_<NAME>.
 USERS: tuple[str, ...] = ("alice", "anton", "olga", "boris")
 
 
 def get_conn() -> Iterator[Connection]:
-    """Yield a SQLAlchemy Core connection scoped to one request."""
+    """Предоставляет соединение SQLAlchemy Core на время обработки одного запроса."""
     with engine().connect() as conn:
         yield conn
 

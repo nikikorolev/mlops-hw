@@ -1,4 +1,4 @@
-"""Token billing uses actual provider metadata, including stream usage frames."""
+"""Проверки учета токенов по данным провайдера, включая события статистики в потоке."""
 import json
 from decimal import Decimal
 from unittest.mock import patch

@@ -1,4 +1,4 @@
-"""Reproduce a committed ticket whose HTTP response is lost, then recover."""
+"""Воспроизведение потери HTTP-ответа после записи обращения и проверка восстановления."""
 import json
 import os
 import subprocess

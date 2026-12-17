@@ -1,4 +1,4 @@
-"""Check storage, domain API and model endpoints without exposing credentials."""
+"""Проверка хранилища, предметного API и серверов моделей без раскрытия ключей доступа."""
 import json
 import os
 import urllib.request

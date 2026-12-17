@@ -1,4 +1,4 @@
-"""Measure the same real-model request mix at concurrency 1 and 4."""
+"""Измерение одинакового набора запросов к настоящей модели при параллелизме 1 и 4."""
 import argparse
 import json
 import os
@@ -128,7 +128,7 @@ def main():
                 output["index"] = index_file()
             finally:
                 os.environ["DATABASE_URL"] = original
-            dispose_all()  # close pooled connections to the template DB before cloning it
+            dispose_all()  # Закрываем соединения пула с шаблонной БД перед клонированием.
             for concurrency in [args.concurrency]:
                 dbname = "nimbus_load_" + uuid4().hex[:12]
                 create_database(admin, dbname, template)

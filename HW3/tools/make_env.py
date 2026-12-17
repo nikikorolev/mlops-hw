@@ -1,4 +1,4 @@
-"""Create local development secrets without overwriting an existing .env."""
+"""Создание локальных секретов без перезаписи существующего .env."""
 from pathlib import Path
 from secrets import token_urlsafe
 

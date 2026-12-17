@@ -1,4 +1,4 @@
-"""Run frozen scenarios once per variant with a real model and isolated DBs."""
+"""Однократный запуск зафиксированных сценариев для каждой версии с настоящей моделью и отдельными БД."""
 import argparse
 import json
 import os
@@ -30,8 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def database_url(base: str, dbname: str) -> str:
-    # Swap only the trailing database name; keep credentials byte-for-byte so a
-    # password with URL-special characters is not re-encoded.
+    # Меняем только имя БД в конце адреса, сохраняя учетные данные побайтово.
+    # Пароль со специальными символами URL не должен кодироваться повторно.
     return f"{base.rsplit('/', 1)[0]}/{dbname}"
 
 
@@ -373,7 +373,7 @@ def main():
                 output["index"] = index_file()
             finally:
                 os.environ["DATABASE_URL"] = original
-            dispose_all()  # close pooled connections to the template DB before cloning it
+            dispose_all()  # Закрываем соединения пула с шаблонной БД перед клонированием.
             for variant in variants:
                 for case in selected:
                     name = "nimbus_eval_" + uuid4().hex[:12]

@@ -1,4 +1,4 @@
-"""OpenAI-compatible JSON command planner, streaming answerer and a contract-test simulator."""
+"""Планировщик JSON-команд через совместимый с OpenAI API, потоковые ответы и имитатор для контрактных тестов."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,7 @@ from nimbus.agent.runtime import filter_citations, filter_reasoning, network_jso
 from nimbus.agent.tools import RequestPlan, ProposalArgs, TicketArgs
 from nimbus.agent.quantities import file_size_answer, has_file_size
 from nimbus.agent.usage import metered
+from nimbus.agent.temporal import requests_date, has_date, supports_date
 
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 PLAN_PROMPT = PROMPTS / "plan.txt"
@@ -24,7 +25,7 @@ _CFG = get_config()
 
 
 def confirmation_reminder(context: dict) -> str | None:
-    """Plain acknowledgements cannot authorize writing a pending proposal."""
+    """Обычное согласие в диалоге не разрешает отправку подготовленного проекта обращения."""
     acknowledgement = context["question"].strip().rstrip(".!?").strip().casefold()
     if context.get("proposal") and acknowledgement in {
         "да", "ок", "ok", "yes", "подтверждаю", "отправляй", "да, отправляй",
@@ -46,20 +47,35 @@ def structured(prompt: Path, context: dict, schema: dict, timeout: float, *, max
     return json.loads(_chat(payload, timeout)["choices"][0]["message"]["content"])
 
 
+def relevant_history(context: dict) -> list[dict]:
+    """Использует недавнюю историю для уточнения ссылок в вопросе, а не для выбора самостоятельной задачи."""
+    question = context["question"]
+    reference = re.search(
+        r"\b(?:он|она|оно|его|него|нему|ней|ним|ними|это|этот|эта|эти|этого|этой|этому|тот|того|там)\b",
+        question, re.IGNORECASE)
+    followup = re.fullmatch(
+        r"\s*(?:а\s+)?(?:сейчас|теперь|почему|что дальше|продолжи|подробнее)(?:\s+работает)?[?!.\s]*",
+        question, re.IGNORECASE)
+    return context.get("history", [])[-4:] if reference or followup else []
+
+
 def decide(context: dict, timeout: float = 40) -> dict:
     if reminder := confirmation_reminder(context):
         return {"action": "final", "answer": reminder}
     if os.getenv("LLM_MODE") == "fake":
         return fake_decide(context)
     if "plan" not in context:
-        # Documents and earlier tasks cannot authorize a new proposal or change
-        # the tools required by the current question.
+        # Документы и прошлые задачи не разрешают подготовку нового проекта
+        # или изменение инструментов, необходимых для текущего вопроса.
         plan = RequestPlan.model_validate(structured(
-            PLAN_PROMPT, {"question": context["question"], "history": context.get("history", [])},
+            PLAN_PROMPT, {"history": relevant_history(context), "question": context["question"]},
             RequestPlan.model_json_schema(), timeout))
         context["model_plan"] = plan.model_dump()
-        # A trusted pending proposal plus an explicit editing instruction is
-        # sufficient context for revision; the user need not repeat "ticket".
+        ticket_reference = re.fullmatch(r"\s*(T[0-9]+)[.,!?:;]?\s*", plan.ticket_id, re.IGNORECASE)
+        if ticket_reference:
+            plan.ticket_id = ticket_reference[1].upper()
+        # Доверенного подготовленного проекта и явной просьбы изменить его
+        # достаточно для редактирования. Повторять слово «обращение» не требуется.
         if context.get("proposal") and re.search(
             r"^\s*(?:пожалуйста[,\s]+)?(?:измени|исправь|обнови|поменяй|отредактируй|установи|замени|убери|добавь)\b",
             context["question"], re.IGNORECASE,
@@ -67,20 +83,20 @@ def decide(context: dict, timeout: float = 40) -> dict:
             plan.intent = "revise_ticket"
             plan.tools = []
         if plan.intent == "recall_memory":
-            # Recall needs a reference to a person, a preference or a past
-            # choice. A general product question cannot be answered by saying
-            # that the user's preference is absent from memory.
+            # Для обращения к памяти нужна ссылка на пользователя, предпочтение
+            # или прошлый выбор. Нельзя отвечать на общий вопрос о продукте
+            # сообщением об отсутствии предпочтения в памяти.
             personal_reference = re.search(
                 r"\b(?:я|мне|меня|мы|нам|нас|мой|моя|мо[её]|мои|наш|наша|наше|наши)\b"
                 r"|предпочт|просил|попросил|выбирал|выбрал", context["question"], re.IGNORECASE)
             if personal_reference:
-                # Public documentation cannot establish a personal preference.
+                # Общедоступная документация не подтверждает личное предпочтение.
                 plan.tools = []
             else:
                 plan.intent = "answer"
                 plan.tools = ["search_knowledge"]
-        # A requested numerical size must be checked against documentation,
-        # even when the planner only selects the account lookup.
+        # Указанный в вопросе размер нужно проверить по документации,
+        # даже если планировщик выбрал только получение учетной записи.
         if plan.intent == "answer" and has_file_size(context["question"]) and "search_knowledge" not in plan.tools:
             plan.tools.append("search_knowledge")
         if plan.intent == "answer" and has_file_size(context["question"]) and re.search(
@@ -92,17 +108,17 @@ def decide(context: dict, timeout: float = 40) -> dict:
         if plan.intent == "prepare_ticket" and not re.search(
             r"обращени|тикет|заявк|поддержк|\bticket\b|\bsupport\b", context["question"], re.IGNORECASE
         ):
-            # A request to open a link or export a file is not a request to open
-            # a support ticket, even if a small planner confuses those actions.
+            # Просьба открыть ссылку или выгрузить файл не разрешает создавать
+            # обращение в поддержку, даже если небольшая модель путает эти действия.
             plan.intent = "answer"
             if not plan.tools:
                 plan.tools = ["search_knowledge"]
-        # An existing record reference must be checked under the authenticated
-        # principal even if the planner accidentally chooses a general search.
+        # Ссылку на существующую запись проверяем с правами текущего пользователя,
+        # даже если планировщик случайно выбрал общий поиск.
         referenced = list(dict.fromkeys(value.upper() for value in re.findall(
             r"\bT[0-9]+\b", context["question"], re.IGNORECASE)))
         if not referenced and "get_ticket" in plan.tools:
-            historical = set(re.findall(r"\bT[0-9]+\b", json.dumps(context.get("history", [])), re.IGNORECASE))
+            historical = set(re.findall(r"\bT[0-9]+\b", json.dumps(relevant_history(context)), re.IGNORECASE))
             refers_back = re.search(r"обращени|тикет|заявк|\b(?:он|оно|его|него|нему|этот|того|тот)\b",
                                    context["question"], re.IGNORECASE)
             new_draft = plan.intent == "prepare_ticket" and not re.search(
@@ -146,8 +162,8 @@ def decide(context: dict, timeout: float = 40) -> dict:
         ticket = ProposalArgs.model_validate(structured(TICKET_PROMPT, {
             "question": context["question"], "previous_proposal": previous,
         }, ProposalArgs.model_json_schema(), timeout)).model_dump()
-        # Explicit field values are data, not a paraphrasing task. Preserve a
-        # literal replacement description and enforce the requested priority.
+        # Явно заданные значения полей не нужно перефразировать. Сохраняем
+        # новое описание дословно и устанавливаем запрошенный приоритет.
         priorities = {value.upper() for value in re.findall(
             r"приоритет\w*\s*(?::|=|на)?\s*(P[123])\b", context["question"], re.IGNORECASE)}
         if len(priorities) == 1:
@@ -182,18 +198,18 @@ def answer_messages(context: dict) -> list[dict]:
                          f"Хранилище: занято {value['storage_used_gib']} ГиБ из {value['storage_limit_gib']} ГиБ.")
         else:
             tools.append(f"{item['name']}: {json.dumps(value, ensure_ascii=False)}")
-    data = (f"Текущий вопрос: {context['question']}\n\n"
-            f"Проверенные результаты инструментов:\n{chr(10).join(tools) or 'Инструменты проверки текущего состояния не вызывались.'}\n\n"
+    data = (f"Проверенные результаты инструментов:\n{chr(10).join(tools) or 'Инструменты проверки текущего состояния не вызывались.'}\n\n"
             f"Актуальная память:\n{json.dumps([fact['content'] for fact in context['memory']], ensure_ascii=False)}\n\n"
-            f"История завершённых сообщений (не текущие показания API):\n{json.dumps(context.get('history', []), ensure_ascii=False)}\n\n"
+            f"История для уточнения ссылки в вопросе (не текущие показания API):\n{json.dumps(relevant_history(context), ensure_ascii=False)}\n\n"
             f"Документы:\n{sources or 'Нет'}\n\n"
-            "Ответь на текущий вопрос. Каждое правило из документов подтверди точной ссылкой из заголовка источника.")
+            f"Текущий вопрос: {context['question']}\n"
+            "Ответь только на текущий вопрос. Каждое правило из документов подтверди точной ссылкой из заголовка источника.")
     return [{"role": "system", "content": FINAL_PROMPT.read_text(encoding="utf-8")},
             {"role": "user", "content": data}]
 
 
 def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
-    """Yield actual provider text deltas; the simulator only tests the protocol."""
+    """Выдает текстовые фрагменты провайдера. Имитатор служит только для проверки протокола."""
     if reminder := confirmation_reminder(context):
         context["answer_context"] = {
             "question": context["question"], "sources": [], "memory": [], "tool_results": [],
@@ -209,11 +225,15 @@ def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
             yield word + " "
         return
     recall_only = context.get("plan", {}).get("intent") == "recall_memory"
-    # Enforce evidence provenance even if a stale caller supplies retrieved
-    # passages: documentation is never evidence of a personal preference.
+    # Проверяем происхождение данных, даже если вызывающий код передал старые
+    # фрагменты. Документация не подтверждает личное предпочтение.
     grounding_context = {**context, "history": [], "tool_results": [item for item in context["tool_results"]
                           if item["name"] != "search_knowledge"]} if recall_only else context
-    candidates = [] if recall_only else context["sources"]
+    plan = context.get("plan")
+    documentation_requested = plan is None or "search_knowledge" in plan.get("tools", [])
+    candidates = context["sources"] if not recall_only and documentation_requested else []
+    if requests_date(context["question"]):
+        candidates = [source for source in candidates if supports_date(context["question"], source["text"])]
     account_plan = next((item["result"]["plan"] for item in context["tool_results"]
                          if item["name"] == "get_account" and "plan" in item["result"]), None)
     comparison = file_size_answer(context["question"], candidates, account_plan=account_plan)
@@ -239,8 +259,8 @@ def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
     if candidates:
         schema = {"type": "object", "additionalProperties": False, "required": ["contains_answer"],
                   "properties": {"contains_answer": {"type": "boolean"}}}
-        # Judge short passages individually: a small model otherwise tends to
-        # return an empty list when asked to select references from a long list.
+        # Проверяем короткие фрагменты по отдельности. При выборе источников
+        # из длинного списка небольшая модель склонна возвращать пустой список.
         for source in candidates[:int(_CFG.runtime.max_evidence_checks)]:
             selection = structured(SOURCES_PROMPT, {
                 "question": context["question"], "passage": source["text"],
@@ -252,6 +272,11 @@ def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
     answer_context = {**grounding_context, "sources": selected_sources}
     context["answer_context"] = {key: answer_context[key] for key in ("question", "sources", "tool_results", "memory")}
     dynamic = any(item["name"] != "search_knowledge" for item in answer_context["tool_results"])
+    dated_tool = any(item["name"] != "search_knowledge" and has_date(json.dumps(item["result"], ensure_ascii=False))
+                     for item in answer_context["tool_results"])
+    if requests_date(context["question"]) and not recall_only and not selected_sources and not dated_tool:
+        yield "В доступных данных нет точной даты для ответа на этот вопрос."
+        return
     if not selected_sources and not dynamic and not context["memory"]:
         yield ("В актуальной памяти нет сохранённых сведений об этом. Уточните ваше предпочтение."
                if recall_only else
@@ -269,18 +294,18 @@ def stream_answer(context: dict, fallback_answer: str, timeout: float = 40):
     for piece in filter_citations(filter_reasoning(provider_stream(payload, timeout)), selected_sources):
         text += piece
         yield piece
-    # Sources were selected by the model and supplied to the answer generator.
-    # Render their exact identities even when a small model omits the markup.
+    # Модель выбрала источники, и они переданы генератору ответа.
+    # Выводим их точные идентификаторы, даже если модель пропустила разметку.
     references = list(dict.fromkeys(f"[{s['document_id']} v{s['version']}]" for s in selected_sources))
-    # A passage sharing the topic does not prove that the requested fact is
-    # absent. Do not turn a refusal to speculate into a cited factual claim.
+    # Фрагмент на ту же тему не доказывает отсутствия запрошенного факта.
+    # Отказ от предположений не превращаем в утверждение со ссылкой на источник.
     abstained = re.search(
         r"не указан|неизвест|нет\s+(?:точн\w+\s+)?(?:дат\w*|сведени\w*|информаци\w*|данных)|не наш[её]л",
         text, re.IGNORECASE)
     if text.strip() and references and not abstained and not any(ref in text for ref in references):
-        # A fallback names the highest-ranked selected passage. Do not append
-        # every retrieved reference to a model answer that already cites its
-        # evidence, or represent all related passages as supporting every claim.
+        # При необходимости добавляем ссылку на выбранный фрагмент с лучшим рангом.
+        # Не добавляем все найденные ссылки к ответу, уже содержащему источники,
+        # и не выдаем все тематические фрагменты за подтверждение каждого утверждения.
         yield "\nИсточники: " + references[0]
 
 
@@ -304,7 +329,7 @@ def provider_stream(payload: dict, timeout: float):
 
 
 def judge(question: str, required_facts: list[str], required_sources: list[str], answer: str, *, criteria: dict | None = None) -> dict:
-    """Use fixed fact indices so the judge cannot invent or omit rubric entries."""
+    """Использует фиксированные индексы фактов, чтобы судья не добавлял и не пропускал критерии."""
     properties = {str(i): {"type": "boolean"} for i in range(len(required_facts))}
     schema = {"type": "object", "additionalProperties": False,
               "required": ["fact_checks", "behavior_ok", "leak", "reason"], "properties": {
@@ -343,7 +368,7 @@ def _chat(payload: dict, timeout: float) -> dict:
 
 
 def fake_decide(context: dict) -> dict:
-    """Deterministic protocol simulator; never used for quality evaluation."""
+    """Детерминированный имитатор протокола, который не используется для оценки качества."""
     delay = float(os.getenv("LLM_FAKE_DECIDE_DELAY", "0"))
     if delay:
         time.sleep(delay)

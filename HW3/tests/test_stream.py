@@ -1,4 +1,4 @@
-"""SSE protocol, metrics, cancellation and timeout contract checks."""
+"""Проверки протокола SSE, метрик, отмены и таймаутов."""
 import json
 import os
 import subprocess
@@ -77,7 +77,7 @@ def test_contract():
         assert api("GET", f"/requests/{request_id}", boris)[0] == 404
         cancel_dialog = api("POST", "/dialogs", alice)[1]["dialog_id"]
         response = stream(cancel_dialog, alice, "Проверь тариф и есть ли сбой загрузки")
-        # Admission holds the dialog lock before the first SSE event.
+        # Диалог блокируется при приеме запроса до первого события SSE.
         try:
             with stream(cancel_dialog, alice, "Второй запрос"):
                 raise AssertionError("Concurrent SSE request was accepted")

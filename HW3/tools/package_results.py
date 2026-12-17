@@ -1,4 +1,4 @@
-"""Package local synthetic evidence for submission; no credentials or weights."""
+"""Упаковка учебных результатов для сдачи без ключей доступа и весов моделей."""
 import hashlib
 import io
 import json

@@ -1,4 +1,4 @@
-"""Exercise domain isolation, idempotency and seed retention."""
+"""Проверки изоляции предметных данных, идемпотентности и сохранения записей при загрузке."""
 import json
 import os
 import urllib.error

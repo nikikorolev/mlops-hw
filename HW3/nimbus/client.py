@@ -1,4 +1,4 @@
-"""Small CLI for the user-facing NimbusDesk API."""
+"""Консольный клиент пользовательского API NimbusDesk."""
 import argparse
 import json
 import os

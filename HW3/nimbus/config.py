@@ -1,8 +1,8 @@
-"""Hydra-backed configuration.
+"""Конфигурация на основе Hydra.
 
-Composes ``conf/config.yaml`` (groups: data, model, retrieval, runtime, evaluation)
-with a ``preset`` override selected by the ``CONFIG``/``AGENT_VARIANT`` environment
-variable (``baseline`` or ``candidate``). Secrets and endpoints stay in ``.env``.
+Собирает ``conf/config.yaml`` с группами data, model, retrieval, runtime, evaluation
+и настройками ``preset``, выбранными через переменную окружения ``CONFIG`` или
+``AGENT_VARIANT``: ``baseline`` либо ``candidate``. Секреты и адреса API остаются в ``.env``.
 """
 from __future__ import annotations
 

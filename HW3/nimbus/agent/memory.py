@@ -1,4 +1,4 @@
-"""Owner-scoped user memory with versioned embeddings (SQLAlchemy Core)."""
+"""Память пользователя с изоляцией по владельцу и версиями эмбеддингов через SQLAlchemy Core."""
 from __future__ import annotations
 
 from uuid import uuid4
@@ -86,7 +86,7 @@ def search_facts(conn: Connection, user: dict, query: str, limit: int = 5) -> li
 
 
 def rebuild_index(conn: Connection) -> int:
-    """Rebuild from current facts in one transaction, including after a model change."""
+    """Перестраивает индекс из актуальных фактов в одной транзакции, в том числе после смены модели."""
     conn.execute(sa.text("LOCK TABLE memory_facts IN SHARE ROW EXCLUSIVE MODE"))
     facts = conn.execute(select(memory_facts).where(memory_facts.c.deleted_at.is_(None))
                          .with_for_update()).mappings().all()

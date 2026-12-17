@@ -1,4 +1,4 @@
-"""Numerical grounding must survive boundaries, units and changed documents."""
+"""Проверки числовых выводов на границах, при разных единицах и изменении документов."""
 from unittest.mock import patch
 
 import pytest

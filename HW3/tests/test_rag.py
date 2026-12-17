@@ -1,4 +1,4 @@
-"""Deterministic RAG contract checks without an external embedding provider."""
+"""Детерминированные проверки RAG без внешнего сервиса эмбеддингов."""
 import json
 import os
 from pathlib import Path
@@ -35,7 +35,7 @@ def test_reindex_removes_old_version():
         assert [row[0] for row in active] == [3], active
         assert all(row["version"] != 2 for row in search(conn, "лимит файла Team", 20)
                    if row["document_id"] == "upload_limits")
-        conn.rollback()  # The update was a temporary test fixture.
+        conn.rollback()  # Изменение было временными тестовыми данными.
     with connect(database_url()) as conn:
         active = conn.execute(
             select(knowledge_documents.c.version).where(

@@ -1,4 +1,4 @@
-"""Idempotently load the given synthetic domain state without deleting new tickets."""
+"""Повторяемая загрузка учебных предметных данных без удаления новых обращений."""
 from __future__ import annotations
 
 import json

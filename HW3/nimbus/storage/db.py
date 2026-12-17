@@ -1,4 +1,4 @@
-"""Engine/session helpers and schema DDL rendering for the storage layer."""
+"""Управление подключениями SQLAlchemy и формирование DDL схемы хранилища."""
 from __future__ import annotations
 
 import os
@@ -15,7 +15,7 @@ _engine_cache: dict[str, Engine] = {}
 
 
 def database_url(raw: str | None = None) -> str:
-    """Normalise a libpq-style URL to the SQLAlchemy psycopg (v3) dialect."""
+    """Преобразование URL в формате libpq в адрес для диалекта SQLAlchemy psycopg версии 3."""
     url = raw if raw is not None else os.environ["DATABASE_URL"]
     for legacy in ("postgresql+psycopg://", "postgresql://", "postgres://"):
         if url.startswith(legacy):
@@ -31,10 +31,10 @@ def engine(url: str | None = None, **kwargs) -> Engine:
 
 
 def dispose_all() -> None:
-    """Dispose cached engines, closing pooled connections.
+    """Освобождает кешированные подключения SQLAlchemy и закрывает соединения пула.
 
-    Required before ``CREATE DATABASE ... TEMPLATE``: a pooled connection to the
-    template database would otherwise make Postgres reject the clone.
+    Нужен перед ``CREATE DATABASE ... TEMPLATE``, иначе открытое соединение
+    с шаблонной БД заставит PostgreSQL отклонить клонирование.
     """
     for eng in list(_engine_cache.values()):
         eng.dispose()
@@ -48,7 +48,7 @@ def connect(url: str | None = None) -> Iterator[Connection]:
 
 
 def create_all(eng: Engine | None = None) -> None:
-    """Idempotently create the extension, the domain schema and all tables."""
+    """Создание расширения, предметной схемы и таблиц с возможностью повторного вызова."""
     eng = eng or engine()
     with eng.begin() as conn:
         conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))

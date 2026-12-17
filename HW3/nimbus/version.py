@@ -1,4 +1,4 @@
-"""Fingerprints for the code and assets that produced a result."""
+"""Контрольные отпечатки кода и файлов, использованных для получения результата."""
 import hashlib
 from pathlib import Path
 

@@ -1,1 +1,1 @@
-"""NimbusDesk coursework services."""
+"""Сервисы учебного проекта NimbusDesk."""

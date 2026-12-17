@@ -1,7 +1,7 @@
-"""Apply the schema idempotently on each service startup.
+"""Применение схемы при каждом запуске сервиса с поддержкой повторного вызова.
 
-The Core metadata in ``nimbus.storage.models`` is the single source of truth;
-``create_all`` issues ``CREATE ... IF NOT EXISTS``-equivalent guarded DDL.
+Метаданные Core в ``nimbus.storage.models`` служат источником истины.
+``create_all`` создает объекты с проверкой существования, аналогично ``CREATE ... IF NOT EXISTS``.
 """
 import os
 from sqlalchemy import text

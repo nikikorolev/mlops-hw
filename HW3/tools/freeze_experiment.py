@@ -1,4 +1,4 @@
-"""Freeze the hypothesis, configurations and source snapshot before final runs."""
+"""Фиксация гипотезы, конфигураций и снимка исходников до итоговых прогонов."""
 import argparse
 import hashlib
 import json

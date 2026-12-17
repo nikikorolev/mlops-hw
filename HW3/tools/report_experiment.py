@@ -1,4 +1,4 @@
-"""Validate saved evidence and build the final report without rerunning the model."""
+"""Проверка сохраненных результатов и сборка итогового отчета без повторного запуска модели."""
 import argparse
 import csv
 import hashlib

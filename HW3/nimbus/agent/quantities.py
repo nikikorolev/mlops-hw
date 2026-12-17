@@ -1,8 +1,8 @@
-"""Exact comparisons against per-file limits in retrieved documentation.
+"""Точное сравнение размера файла с ограничениями из найденной документации.
 
-Only explicit, unambiguous upper bounds are supported. Values, plan names,
-boundary semantics and citations come from the current retrieved passages;
-unsupported wording falls back to the ordinary grounded answerer.
+Поддерживаются только явно заданные однозначные верхние границы. Значения,
+названия тарифов, правила включения границы и ссылки берутся из актуальных
+фрагментов. Для остальных формулировок используется обычный ответ по источникам.
 """
 from decimal import Decimal
 import re
@@ -22,11 +22,11 @@ def has_file_size(question: str) -> bool:
 
 
 def file_size_answer(question: str, sources: list[dict], *, account_plan: str | None = None) -> dict | None:
-    """Return a cited calculation, never a model-generated comparison verdict."""
+    """Возвращает результат вычисления со ссылкой на источник вместо сравнения, сгенерированного моделью."""
     if not has_file_size(question):
         return None
-    # A size mentioned in a question about versions or restoration does not
-    # turn that question into an upload-admissibility check.
+    # Упоминание размера в вопросе о версиях или восстановлении не превращает
+    # его в проверку допустимости загрузки.
     if not re.search(r"можно|могу|можем|смож|пройд|допуст|разреш|помест|влез|загрузится|удаст|примет", question, re.IGNORECASE):
         return None
     if not re.search(r"загруз|upload|пройд|помест|влез|примет", question, re.IGNORECASE):
@@ -39,12 +39,12 @@ def file_size_answer(question: str, sources: list[dict], *, account_plan: str | 
     available = []
     for source in sources:
         text = source["text"]
-        # Do not mistake storage quota, retention, versions or an old limit
-        # mentioned in prose for a current per-file upper bound.
+        # Не принимаем квоту хранилища, срок хранения, число версий или старый лимит
+        # из текста за актуальную верхнюю границу размера одного файла.
         heading = re.search(r"максимальн\w*\s+размер\s+(?:одного\s+)?файла\s*:", text, re.IGNORECASE)
         if not heading or not re.search(r"граница включается", text, re.IGNORECASE):
             continue
-        # A decimal point inside a number is not a sentence boundary.
+        # Десятичная точка внутри числа не является границей предложения.
         clause = re.split(r"\.(?!\d)", text[heading.end():], maxsplit=1)[0]
         for limit in LIMIT.finditer(clause):
             available.append((source, limit))

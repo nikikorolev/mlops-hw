@@ -1,4 +1,4 @@
-"""Validate supplied fixtures, not a student's application. Standard library only."""
+"""Проверка выданных исходных данных средствами стандартной библиотеки, без оценки приложения."""
 import json
 from pathlib import Path
 

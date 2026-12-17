@@ -1,1 +1,1 @@
-"""Persistence layer: SQLAlchemy Core tables and PostgreSQL connections."""
+"""Слой хранения: таблицы SQLAlchemy Core и соединения с PostgreSQL."""
