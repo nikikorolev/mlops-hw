@@ -11,3 +11,6 @@ services:
       EMBEDDING_MODE: hash
       LLM_MODE: fake
       ENABLE_TEST_FAULTS: "1"
+volumes:
+  db_data:
+    name: nimbusdesk-contract_db

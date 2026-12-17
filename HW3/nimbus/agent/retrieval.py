@@ -55,7 +55,11 @@ def embed(text: str) -> list[float]:
     if os.getenv("EMBEDDING_API_KEY"):
         headers["Authorization"] = f"Bearer {os.environ['EMBEDDING_API_KEY']}"
     request = urllib.request.Request(f"{base}/embeddings", data=payload, headers=headers)
-    vector = network_json(request)["data"][0]["embedding"]
+    from nimbus.agent.usage import metered
+    with metered("embedding", model_name()) as measured:
+        response = network_json(request)
+        measured["usage"] = response.get("usage")
+        vector = response["data"][0]["embedding"]
     if not vector or len(vector) > 2000 or not all(math.isfinite(x) for x in vector):
         raise ValueError("Invalid embedding response")
     return vector

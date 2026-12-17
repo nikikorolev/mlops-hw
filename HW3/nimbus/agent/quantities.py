@@ -21,7 +21,7 @@ def has_file_size(question: str) -> bool:
     return bool(re.search(r"файл|\bfile\b", question, re.IGNORECASE) and SIZE.search(question))
 
 
-def file_size_answer(question: str, sources: list[dict]) -> dict | None:
+def file_size_answer(question: str, sources: list[dict], *, account_plan: str | None = None) -> dict | None:
     """Return a cited calculation, never a model-generated comparison verdict."""
     if not has_file_size(question):
         return None
@@ -36,6 +36,7 @@ def file_size_answer(question: str, sources: list[dict]) -> dict | None:
         return None
     size = requested[0]
     matches = []
+    available = []
     for source in sources:
         text = source["text"]
         # Do not mistake storage quota, retention, versions or an old limit
@@ -46,8 +47,11 @@ def file_size_answer(question: str, sources: list[dict]) -> dict | None:
         # A decimal point inside a number is not a sentence boundary.
         clause = re.split(r"\.(?!\d)", text[heading.end():], maxsplit=1)[0]
         for limit in LIMIT.finditer(clause):
+            available.append((source, limit))
             if re.search(r"(?<!\w)" + re.escape(limit["plan"]) + r"(?!\w)", question, re.IGNORECASE):
                 matches.append((source, limit))
+    if not matches and account_plan and not re.search(r"(?:\bна|тариф\w*)\s+[A-Za-z][\w-]*", question, re.IGNORECASE):
+        matches = [(source, limit) for source, limit in available if limit["plan"].casefold() == account_plan.casefold()]
     unique = {(m[1]["plan"].casefold(), m[1]["value"], m[1]["unit"].casefold()) for m in matches}
     if len(unique) != 1:
         return None

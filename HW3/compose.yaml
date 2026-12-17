@@ -59,7 +59,11 @@ services:
       LLM_API_BASE: ${LLM_API_BASE:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_INPUT_USD_PER_MILLION: ${LLM_INPUT_USD_PER_MILLION:-}
+      LLM_OUTPUT_USD_PER_MILLION: ${LLM_OUTPUT_USD_PER_MILLION:-}
+      EMBEDDING_USD_PER_MILLION: ${EMBEDDING_USD_PER_MILLION:-}
       AGENT_VARIANT: ${CONFIG:-baseline}
+      NIMBUS_USER: ${NIMBUS_USER:-alice}
     depends_on:
       domain:
         condition: service_healthy
@@ -72,3 +76,4 @@ services:
       retries: 20
 volumes:
   db_data:
+    name: ${DB_VOLUME_NAME:-nimbusdesk-agent_db}

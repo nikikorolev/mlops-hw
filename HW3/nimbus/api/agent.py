@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import threading
@@ -12,13 +13,16 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nimbus.agent.engine import run
+from nimbus.agent.requests import key_lock, replay
 from nimbus.agent.memory import delete_fact, get_fact, list_facts, save_fact, search_facts
 from nimbus.agent.tools import domain_request
 from nimbus.api.deps import AuthHeader, ConnDep, UserDep
 from nimbus.api.schemas import (
     ChatInput,
+    DialogInput,
     ConfirmInput,
     MemoryInput,
     SearchInput,
@@ -26,6 +30,7 @@ from nimbus.api.schemas import (
 from nimbus.storage.db import engine
 from nimbus.storage.models import (
     confirmation_attempts,
+    confirmation_keys,
     dialogs,
     messages,
     agent_requests,
@@ -33,6 +38,7 @@ from nimbus.storage.models import (
 )
 
 app = FastAPI(title="NimbusDesk agent API")
+ClientKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=1, max_length=200)]
 
 
 @app.get("/health")
@@ -43,8 +49,15 @@ def health(conn: ConnDep) -> dict:
 
 # --- dialogs -------------------------------------------------------------------------
 @app.post("/dialogs", status_code=201)
-def create_dialog(user: UserDep, conn: ConnDep) -> dict:
+def create_dialog(user: UserDep, conn: ConnDep, body: DialogInput | None = None) -> dict:
     dialog_id = uuid4()
+    if body is not None:
+        value = conn.execute(pg_insert(dialogs).values(
+            dialog_id=dialog_id, user_id=user["user_id"], tenant_id=user["tenant_id"], label=body.name
+        ).on_conflict_do_update(index_elements=["user_id", "tenant_id", "label"],
+                                set_={"label": body.name}).returning(dialogs.c.dialog_id)).scalar_one()
+        conn.commit()
+        return {"dialog_id": value, "name": body.name}
     conn.execute(insert(dialogs).values(dialog_id=dialog_id, user_id=user["user_id"], tenant_id=user["tenant_id"]))
     conn.commit()
     return {"dialog_id": dialog_id}
@@ -79,19 +92,40 @@ def get_dialog(dialog_id: UUID, user: UserDep, conn: ConnDep) -> dict:
 
 # --- chat / stream -------------------------------------------------------------------
 @app.post("/dialogs/{dialog_id}/chat")
-def chat(dialog_id: UUID, body: ChatInput, authorization: AuthHeader, user: UserDep, conn: ConnDep) -> dict:
-    result = run(conn, user, authorization, dialog_id, body.text)
+def chat(dialog_id: UUID, body: ChatInput, authorization: AuthHeader, user: UserDep, conn: ConnDep,
+         idempotency_key: ClientKey = None) -> dict:
+    result = run(conn, user, authorization, dialog_id, body.text, client_key=idempotency_key)
     if result["state"] == "not_found":
         raise HTTPException(404, "Dialog not found")
     if result["state"] == "conflict":
-        raise HTTPException(409, "Dialog already has an active request")
+        raise HTTPException(409, result.get("answer", "Dialog already has an active request"))
     return result
+
+
+def encode_event(kind, data):
+    return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+def replay_response(result):
+    if result["state"] == "conflict":
+        raise HTTPException(409, result["answer"])
+
+    def events():
+        yield encode_event("start", {"request_id": result["request_id"], "replayed": True})
+        if result["state"] == "completed":
+            yield encode_event("text", {"delta": result.get("answer", "")})
+            if result.get("proposal_id"):
+                yield encode_event("proposal", {"proposal_id": result["proposal_id"], "ticket": result["ticket"]})
+        yield encode_event("finish", {"request_id": result["request_id"], "state": result["state"],
+                                     "reason": result.get("answer") if result["state"] != "completed" else None})
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/dialogs/{dialog_id}/stream")
 async def stream_chat(
     dialog_id: UUID, body: ChatInput, request: Request,
     authorization: AuthHeader, user: UserDep, conn: ConnDep,
+    idempotency_key: ClientKey = None,
 ):
     owned = conn.execute(
         select(dialogs.c.dialog_id).where(
@@ -100,14 +134,31 @@ async def stream_chat(
     ).first()
     if not owned:
         raise HTTPException(404, "Dialog not found")
+    cached = replay(conn, user, dialog_id, body.text, idempotency_key)
+    if cached is not None:
+        return replay_response(cached)
     worker_conn = engine().connect()
+    if idempotency_key is not None:
+        locked = worker_conn.execute(text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"),
+                                     {"k": key_lock(user, idempotency_key)}).scalar_one()
+        if not locked:
+            worker_conn.close()
+            raise HTTPException(409, "Request with this key is still running")
     available = worker_conn.execute(
         text("SELECT pg_try_advisory_lock(hashtextextended(:d, 0)) AS available"), {"d": str(dialog_id)}
     ).mappings().one()["available"]
     if not available:
+        worker_conn.execute(text("SELECT pg_advisory_unlock_all()"))
+        worker_conn.commit()
         worker_conn.close()
         raise HTTPException(409, "Dialog already has an active request")
     worker_conn.commit()
+    cached = replay(worker_conn, user, dialog_id, body.text, idempotency_key)
+    if cached is not None:
+        worker_conn.execute(text("SELECT pg_advisory_unlock_all()"))
+        worker_conn.commit()
+        worker_conn.close()
+        return replay_response(cached)
 
     request_id = uuid4()
     cancel = threading.Event()
@@ -123,8 +174,12 @@ async def stream_chat(
                 try:
                     return run(worker_conn, user, authorization, dialog_id, body.text,
                                request_id=request_id, emit=emit, cancel_event=cancel, stream_mode=True,
+                               client_key=idempotency_key, key_lock_already_held=idempotency_key is not None,
                                lock_already_held=True)
                 finally:
+                    worker_conn.rollback()
+                    worker_conn.execute(text("SELECT pg_advisory_unlock_all()"))
+                    worker_conn.commit()
                     worker_conn.close()
             result = await asyncio.to_thread(execute)
         except Exception:  # noqa: BLE001 - surfaced as a terminal state to the client
@@ -168,6 +223,7 @@ def get_request(request_id: UUID, user: UserDep, conn: ConnDep) -> dict:
         select(agent_requests.c.request_id, agent_requests.c.status, agent_requests.c.started_at,
                agent_requests.c.finished_at, agent_requests.c.first_text_ms, agent_requests.c.duration_ms,
                agent_requests.c.config_version, agent_requests.c.tool_trace, agent_requests.c.error)
+        .add_columns(agent_requests.c.usage, agent_requests.c.estimated_cost_usd)
         .select_from(agent_requests.join(dialogs, dialogs.c.dialog_id == agent_requests.c.dialog_id))
         .where(agent_requests.c.request_id == request_id, dialogs.c.user_id == user["user_id"],
                dialogs.c.tenant_id == user["tenant_id"])
@@ -219,6 +275,7 @@ def get_confirmation_attempts(proposal_id: UUID, user: UserDep, conn: ConnDep) -
 def confirm_proposal(
     proposal_id: UUID, body: ConfirmInput, authorization: AuthHeader, user: UserDep, conn: ConnDep,
     x_fault_after_write: Annotated[str | None, Header(include_in_schema=False)] = None,
+    idempotency_key: ClientKey = None,
 ) -> dict:
     if body.confirm is not True:
         raise HTTPException(400, "Explicit confirmation required")
@@ -236,6 +293,16 @@ def confirm_proposal(
         raise HTTPException(404, "Proposal not found")
     if row["superseded_at"] is not None:
         raise HTTPException(409, "Proposal was replaced; confirm the new proposal")
+    if idempotency_key is not None:
+        digest = hashlib.sha256(json.dumps([str(proposal_id), row["ticket_data"]], sort_keys=True).encode()).hexdigest()
+        conn.execute(pg_insert(confirmation_keys).values(
+            user_id=user["user_id"], tenant_id=user["tenant_id"], client_key=idempotency_key,
+            proposal_id=proposal_id, content_hash=digest).on_conflict_do_nothing())
+        bound = conn.execute(select(confirmation_keys.c.content_hash).where(
+            confirmation_keys.c.user_id == user["user_id"], confirmation_keys.c.tenant_id == user["tenant_id"],
+            confirmation_keys.c.client_key == idempotency_key)).scalar_one()
+        if bound != digest:
+            raise HTTPException(409, "Idempotency key already used for another confirmation")
     if row["status"] == "created":
         _record_attempt(conn, proposal_id, "replayed", row["ticket_id"])
         conn.commit()

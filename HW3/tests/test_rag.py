@@ -10,7 +10,7 @@ from nimbus.storage.db import connect, database_url
 from nimbus.storage.models import knowledge_documents
 
 
-def test_contract():
+def test_reindex_removes_old_version():
     assert os.environ.get("EMBEDDING_MODE") == "hash"
     first = index_file()
     second = index_file()

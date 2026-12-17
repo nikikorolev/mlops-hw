@@ -99,6 +99,39 @@ def fit_context(context: dict, max_bytes: int) -> dict:
     return context
 
 
+def filter_reasoning(pieces):
+    """Hide inline reasoning blocks and orphan tags across provider deltas."""
+    tags = ("<think>", "</think>")
+    pending = ""
+    depth = 0
+    for piece in pieces:
+        pending += piece
+        while pending:
+            start = pending.find("<")
+            if start == -1:
+                if not depth:
+                    yield pending
+                pending = ""
+                break
+            if start:
+                if not depth:
+                    yield pending[:start]
+                pending = pending[start:]
+            if pending.startswith(tags[0]):
+                depth += 1
+                pending = pending[len(tags[0]):]
+            elif pending.startswith(tags[1]):
+                depth = max(0, depth - 1)
+                pending = pending[len(tags[1]):]
+            elif any(tag.startswith(pending) for tag in tags):
+                break
+            else:
+                if not depth:
+                    yield pending[0]
+                pending = pending[1:]
+    # An unfinished control tag or reasoning block is deliberately withheld.
+
+
 def filter_citations(pieces, sources: list[dict]):
     """Check citations even when provider deltas split a reference in the middle."""
     allowed = {(source["document_id"], str(source["version"])) for source in sources}

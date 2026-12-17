@@ -5,13 +5,19 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from uuid import UUID, uuid4
 
 BASE = os.getenv("AGENT_API_BASE", "http://127.0.0.1:8000")
 
 
-def request(method: str, path: str, user: str, body: dict | None = None):
+USERS = ("alice", "anton", "olga", "boris")
+
+
+def request(method: str, path: str, user: str, body: dict | None = None, *, key: str | None = None):
     token = os.environ[f"TOKEN_{user.upper()}"]
     headers = {"Authorization": f"Bearer {token}"}
+    if key is not None:
+        headers["Idempotency-Key"] = key
     if body is not None:
         headers["Content-Type"] = "application/json"
     return urllib.request.urlopen(
@@ -20,29 +26,48 @@ def request(method: str, path: str, user: str, body: dict | None = None):
     )
 
 
+def resolve_dialog(value: str, user: str) -> str:
+    try:
+        return str(UUID(value))
+    except ValueError:
+        with request("POST", "/dialogs", user, {"name": value}) as response:
+            return json.load(response)["dialog_id"]
+
+
 def main():
     parser = argparse.ArgumentParser(description="NimbusDesk client")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("dialog", "chat", "confirm", "remember", "forget"):
         command = sub.add_parser(name)
-        command.add_argument("user", choices=("alice", "anton", "olga", "boris"))
-        if name == "chat":
-            command.add_argument("dialog_id")
-            command.add_argument("text")
-        elif name == "confirm":
-            command.add_argument("proposal_id")
-        elif name == "remember":
-            command.add_argument("key")
-            command.add_argument("content")
-        elif name == "forget":
-            command.add_argument("key")
+        command.add_argument("values", nargs="*")
+        command.add_argument("--user", choices=USERS, default=os.getenv("NIMBUS_USER", "alice"))
+        if name in {"chat", "confirm"}:
+            command.add_argument("--key", help="Stable key for retrying the same operation")
+        if name == "dialog":
+            command.add_argument("--name", help="Get or create an owner-scoped named dialog")
     args = parser.parse_args()
+    values = args.values
+    user = args.user
+
+    def arguments(count):
+        nonlocal user
+        if len(values) == count + 1 and values[0] in USERS:
+            user = values.pop(0)
+        if len(values) != count:
+            parser.error(f"{args.command}: expected {count} arguments, optionally preceded by a user")
+        return values
+
     try:
         if args.command == "dialog":
-            with request("POST", "/dialogs", args.user) as response:
+            arguments(0)
+            with request("POST", "/dialogs", user, {"name": args.name} if args.name else None) as response:
                 print(json.load(response)["dialog_id"])
         elif args.command == "chat":
-            with request("POST", f"/dialogs/{args.dialog_id}/stream", args.user, {"text": args.text}) as response:
+            label, question = arguments(2)
+            dialog_id = resolve_dialog(label, user)
+            key = args.key or str(uuid4())
+            print(f"key: {key}", flush=True)
+            with request("POST", f"/dialogs/{dialog_id}/stream", user, {"text": question}, key=key) as response:
                 kind = None
                 for raw in response:
                     line = raw.decode().strip()
@@ -63,16 +88,32 @@ def main():
                             if data.get("reason"):
                                 print(data["reason"])
         elif args.command == "confirm":
-            with request("POST", f"/proposals/{args.proposal_id}/confirm", args.user, {"confirm": True}) as response:
+            if len(values) != 2:
+                parser.error("confirm: expected USER_OR_DIALOG PROPOSAL_ID")
+            target, proposal_id = values
+            if target in USERS:
+                user = target
+            else:
+                dialog_id = resolve_dialog(target, user)
+                with request("GET", f"/proposals/{proposal_id}", user) as response:
+                    proposal = json.load(response)
+                if proposal["dialog_id"] != dialog_id:
+                    raise ValueError("Proposal belongs to a different dialog")
+            with request("POST", f"/proposals/{proposal_id}/confirm", user, {"confirm": True}, key=args.key) as response:
                 print(json.load(response)["ticket_id"])
         elif args.command == "remember":
-            with request("PUT", f"/memory/{args.key}", args.user, {"content": args.content}) as response:
+            fact_key, content = arguments(2)
+            with request("PUT", f"/memory/{fact_key}", user, {"content": content}) as response:
                 print(json.load(response)["fact_key"])
         elif args.command == "forget":
-            with request("DELETE", f"/memory/{args.key}", args.user):
+            fact_key, = arguments(1)
+            with request("DELETE", f"/memory/{fact_key}", user):
                 print("deleted")
     except urllib.error.HTTPError as error:
         print(f"HTTP {error.code}: {error.read().decode()}", file=sys.stderr)
+        raise SystemExit(1) from error
+    except (ValueError, KeyError) as error:
+        print(str(error), file=sys.stderr)
         raise SystemExit(1) from error
 
 

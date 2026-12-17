@@ -52,10 +52,12 @@ SCHEMAS = {
 
 
 class RequestPlan(StrictArgs):
+    # Choose the purpose before choosing tools; a knowledge search must not
+    # predetermine whether the answer is about documentation or personal memory.
+    intent: Literal["answer", "recall_memory", "prepare_ticket", "revise_ticket"]
     tools: list[Literal["search_knowledge", "get_account", "get_upload_status",
                         "get_auth_status", "get_search_status", "get_ticket"]] = Field(max_length=5)
     ticket_id: str = Field(max_length=30)
-    intent: Literal["answer", "prepare_ticket", "revise_ticket"]
 
 
 def domain_request(method: str, path: str, bearer: str, body: dict | None = None,

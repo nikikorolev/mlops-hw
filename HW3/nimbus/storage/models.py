@@ -121,7 +121,9 @@ dialogs = Table(
     Column("dialog_id", UUID(as_uuid=True), primary_key=True),
     Column("user_id", Text, nullable=False),
     Column("tenant_id", Text, nullable=False),
+    Column("label", Text, nullable=True),
     Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    sa.UniqueConstraint("user_id", "tenant_id", "label", name="dialogs_owner_label_uniq"),
 )
 Index("dialogs_owner_idx", dialogs.c.user_id, dialogs.c.created_at.desc())
 
@@ -130,6 +132,13 @@ agent_requests = Table(
     meta,
     Column("request_id", UUID(as_uuid=True), primary_key=True),
     Column("dialog_id", UUID(as_uuid=True), ForeignKey("dialogs.dialog_id"), nullable=False),
+    Column("user_id", Text, nullable=True),
+    Column("tenant_id", Text, nullable=True),
+    Column("client_key", Text, nullable=True),
+    Column("input_hash", Text, nullable=True),
+    Column("result", JSONB, nullable=True),
+    Column("usage", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("estimated_cost_usd", sa.Numeric(20, 12), nullable=True),
     Column("status", Text, nullable=False),
     Column("started_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     Column("finished_at", sa.DateTime(timezone=True), nullable=True),
@@ -138,6 +147,7 @@ agent_requests = Table(
     Column("error", Text, nullable=True),
     Column("first_text_ms", Double, nullable=True),
     Column("duration_ms", Double, nullable=True),
+    sa.UniqueConstraint("user_id", "tenant_id", "client_key", name="requests_owner_key_uniq"),
     CheckConstraint(
         "status IN ('running', 'completed', 'failed', 'cancelled', 'timed_out')",
         name="agent_requests_status_check",
@@ -201,6 +211,15 @@ proposals = Table(
     CheckConstraint("status IN ('pending', 'created')", name="proposals_status_check"),
 )
 Index("proposals_owner_idx", proposals.c.user_id, proposals.c.created_at.desc())
+
+confirmation_keys = Table(
+    "confirmation_keys", meta,
+    Column("user_id", Text, primary_key=True),
+    Column("tenant_id", Text, primary_key=True),
+    Column("client_key", Text, primary_key=True),
+    Column("proposal_id", UUID(as_uuid=True), ForeignKey("proposals.proposal_id"), nullable=False),
+    Column("content_hash", Text, nullable=False),
+)
 
 confirmation_attempts = Table(
     "confirmation_attempts",

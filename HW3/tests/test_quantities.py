@@ -24,6 +24,15 @@ def test_comparison_respects_boundary_and_binary_decimal_units(size, allowed):
     assert ("Загрузить такой файл нельзя" in result["text"]) is not allowed
 
 
+def test_implicit_plan_uses_verified_account_instead_of_guessing():
+    question = "Проверь фактический тариф. Можно ли загрузить файл 1300 МиБ?"
+    docs = [document(), document("10240 МиБ", "Business")]
+    assert file_size_answer(question, docs) is None
+    assert file_size_answer(question, docs, account_plan="Team")["calculation"]["allowed"] is False
+    assert file_size_answer(question, docs, account_plan="Business")["calculation"]["allowed"] is True
+    assert file_size_answer("Можно загрузить файл 1300 МиБ на Unknown?", docs, account_plan="Team") is None
+
+
 @pytest.mark.parametrize("limit,size,allowed", [
     ("768 МиБ", "769 МиБ", False), ("2048 МиБ", "1025 МиБ", True),
     ("1.5 ГиБ", "1536 МиБ", True), ("1.5 ГиБ", "1537 МиБ", False),

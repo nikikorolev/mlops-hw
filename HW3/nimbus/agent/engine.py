@@ -19,6 +19,8 @@ from omegaconf import OmegaConf
 from nimbus.agent.memory import search_facts
 from nimbus.agent.model import decide, stream_answer
 from nimbus.agent.retrieval import variant_name
+from nimbus.agent.requests import input_hash, key_lock, replay
+from nimbus.agent.usage import UsageLedger, current_usage
 from nimbus.agent.tools import ProposalArgs, dispatch_tool
 from nimbus.agent.runtime import (
     AgentCancelled, AgentTimedOut, InputBudgetExceeded, RequestBudget, budget, fit_context, redact, filter_citations,
@@ -44,12 +46,38 @@ def _unlock(conn: Connection, dialog_id: UUID) -> None:
     conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:d, 0))"), {"d": str(dialog_id)})
 
 
-def run(
+def run(conn, user, bearer, dialog_id, question, *, client_key=None, key_lock_already_held=False, **kwargs):
+    """Serialize equal client keys across dialogs before running any model or tool."""
+    if client_key is None:
+        return _run(conn, user, bearer, dialog_id, question, **kwargs)
+    owned = conn.execute(select(dialogs.c.dialog_id).where(
+        dialogs.c.dialog_id == dialog_id, dialogs.c.user_id == user["user_id"],
+        dialogs.c.tenant_id == user["tenant_id"])).first()
+    if not owned:
+        return {"state": "not_found"}
+    name = key_lock(user, client_key)
+    if not key_lock_already_held and not _try_lock(conn, name):
+        return {"state": "conflict", "answer": "Request with this key is still running"}
+    try:
+        cached = replay(conn, user, dialog_id, question, client_key)
+        if cached is not None:
+            if kwargs.get("lock_already_held"):
+                _unlock(conn, dialog_id)
+            return cached
+        return _run(conn, user, bearer, dialog_id, question, client_key=client_key, **kwargs)
+    finally:
+        conn.rollback()
+        _unlock(conn, name)
+        conn.commit()
+
+
+def _run(
     conn: Connection, user: dict, bearer: str, dialog_id: UUID, question: str,
     *, request_id: UUID | None = None, emit: Callable[[str, dict], None] | None = None,
     cancel_event: threading.Event | None = None, stream_mode: bool = False,
     time_budget_s: float = TIME_BUDGET_S,
     lock_already_held: bool = False,
+    client_key: str | None = None,
 ) -> dict:
     started = time.monotonic()
     deadline = started + time_budget_s
@@ -126,10 +154,19 @@ def run(
                           "llm_mode": os.getenv("LLM_MODE", "openai"),
                           "embedding_mode": os.getenv("EMBEDDING_MODE", "openai")}]
     budget_token = budget.set(scope)
+    ledger = UsageLedger()
+    usage_token = current_usage.set(ledger)
+
+    def usage_values():
+        measured = ledger.finalize()
+        trace.append({"stage": "usage", **measured})
+        return {"usage": measured, "estimated_cost_usd": measured["cost_usd"]}
     try:
         conn.execute(
             insert(agent_requests).values(
                 request_id=request_id, dialog_id=dialog_id, status="running",
+                user_id=user["user_id"], tenant_id=user["tenant_id"], client_key=client_key,
+                input_hash=input_hash(dialog_id, question),
                 config_version=f"{fingerprint()}/{variant_name()}")
         )
         conn.commit()
@@ -141,6 +178,14 @@ def run(
             .where(messages.c.dialog_id == dialog_id)
             .order_by(messages.c.created_at.desc(), messages.c.role).limit(int(_CFG.retrieval.history_limit))
         ).mappings().all()
+        retrieval_args = {"query": question[:1000], "limit": int(_CFG.retrieval.top_k)}
+        prefetched = dispatch_tool("search_knowledge", retrieval_args, conn, bearer)
+        check()
+        trace.append({"stage": "retrieval_prefetch", "sources": [
+            {key: item[key] for key in ("document_id", "version", "chunk_id", "distance")}
+            for item in prefetched.get("sources", [])]})
+        if prefetched.get("filtered_imported_notes"):
+            trace.append({"stage": "retrieval_filter", "document_ids": prefetched["filtered_imported_notes"]})
         proposal = conn.execute(select(proposals.c.proposal_id, proposals.c.ticket_data).where(
             proposals.c.dialog_id == dialog_id, proposals.c.status == "pending",
             proposals.c.superseded_at.is_(None)).order_by(proposals.c.created_at.desc()).limit(1)
@@ -149,7 +194,7 @@ def run(
             "question": question,
             "history": [dict(row) for row in reversed(history)],
             "memory": memory,
-            "sources": [],
+            "sources": prefetched.get("sources", []),
             "tool_results": [],
             "proposal": {"proposal_id": str(proposal["proposal_id"]), "ticket": proposal["ticket_data"]}
                         if proposal else None,
@@ -175,7 +220,8 @@ def run(
                     result = {"state": "step_limit", "answer": "Повторный вызов инструмента остановлен."}
                     break
                 seen.add(signature)
-                output = dispatch_tool(name, arguments, conn, bearer)
+                output = (prefetched if name == "search_knowledge" and arguments == retrieval_args
+                          else dispatch_tool(name, arguments, conn, bearer))
                 check()
                 trace.append({"stage": "tool", "name": name, "arguments": arguments, "result": output})
                 if emit is not None:
@@ -250,36 +296,43 @@ def run(
                         message_id=uuid4(), dialog_id=dialog_id, request_id=request_id, role=role, content=content,
                         created_at=func.clock_timestamp())
                 )
+        measured_values = usage_values()
         conn.execute(
             update(agent_requests).where(agent_requests.c.request_id == request_id).values(
                 status=final_state, finished_at=func.now(), tool_trace=redact(trace),
                 error=result["state"] if final_state != "completed" else None,
-                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000)
+                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000,
+                result=redact({"request_id": str(request_id), **result}), **measured_values)
         )
         conn.commit()
-        return {"request_id": str(request_id), **result, "trace": redact(trace)}
+        return {"request_id": str(request_id), **result, "trace": redact(trace), "usage": ledger.finalize()}
     except (AgentCancelled, AgentTimedOut, InputBudgetExceeded) as error:
         conn.rollback()
         state = "cancelled" if isinstance(error, AgentCancelled) else "timed_out"
         if isinstance(error, InputBudgetExceeded):
             state = "failed"
+        measured_values = usage_values()
         conn.execute(
             update(agent_requests).where(agent_requests.c.request_id == request_id).values(
                 status=state, finished_at=func.now(), error=type(error).__name__, tool_trace=redact(trace),
-                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000)
+                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000,
+                result={"request_id": str(request_id), "state": state, "answer": "Обработка прервана."}, **measured_values)
         )
         conn.commit()
         return {"request_id": str(request_id), "state": state, "answer": "Обработка прервана."}
     except Exception as error:  # dependency/model failures end in a terminal state
         conn.rollback()
+        measured_values = usage_values()
         conn.execute(
             update(agent_requests).where(agent_requests.c.request_id == request_id).values(
                 status="failed", finished_at=func.now(), error=type(error).__name__, tool_trace=redact(trace),
-                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000)
+                first_text_ms=first_text_ms, duration_ms=(time.monotonic() - started) * 1000,
+                result={"request_id": str(request_id), "state": "failed", "answer": "Сервис модели или инструмент временно недоступен."}, **measured_values)
         )
         conn.commit()
         return {"request_id": str(request_id), "state": "failed", "answer": "Сервис модели или инструмент временно недоступен."}
     finally:
+        current_usage.reset(usage_token)
         budget.reset(budget_token)
         _unlock(conn, dialog_id)
         conn.commit()
