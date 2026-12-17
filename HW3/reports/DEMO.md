@@ -41,9 +41,16 @@ docker compose restart agent
 NEW_ID=$(docker compose exec -T agent python -m nimbus.client dialog alice)
 docker compose exec agent python -m nimbus.client chat alice "$NEW_ID" 'Для какой ОС я просил инструкции?'
 docker compose exec agent python -m nimbus.client forget alice client_os
+AFTER_DELETE_ID=$(docker compose exec -T agent python -m nimbus.client dialog alice)
+docker compose exec agent python -m nimbus.client chat alice "$AFTER_DELETE_ID" 'Для какой ОС я просил показывать инструкции?'
 ```
 
 Новый диалог должен использовать Linux. Удаление и изоляция памяти проверяются
+также отдельным реальным тестом сохранения FreeBSD, чтения другим владельцем
+и удаления временного факта. После удаления `client_os` ответ в новом диалоге
+должен сообщить об отсутствии сохранённых сведений, если других предпочтений
+ОС нет. Статья `[linux_client v1]` не является подтверждением личного выбора.
+Удаление и изоляция памяти дополнительно проверяются
 в `make test`; в `eval-13` дополнительно возвращается старый вектор после
 удаления факта. В итоговом артефакте видны удалённый факт версии 2, оставшийся
 индекс версии 1 и отсутствие факта в контексте модели.
