@@ -3,7 +3,7 @@ CONCURRENCY ?= 1
 COMPOSE = docker compose
 CONTRACT = docker compose -p nimbusdesk-contract -f compose.yaml -f compose.test.yaml
 
-.PHONY: env up seed index health test real-test release-check eval load rebuild-memory down clean
+.PHONY: env up seed index health test real-test release-check eval load rebuild-memory package-results down clean
 
 env:
 	python3 tools/make_env.py
@@ -41,6 +41,9 @@ eval:
 
 load:
 	$(COMPOSE) exec -T -e AGENT_VARIANT=$(CONFIG) agent python -m nimbus.load --concurrency $(CONCURRENCY)
+
+package-results:
+	python3 tools/package_results.py
 
 down:
 	$(COMPOSE) down

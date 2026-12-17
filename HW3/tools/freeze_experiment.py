@@ -64,7 +64,8 @@ def main():
         values = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines()
                       if "=" in line and not line.startswith("#"))
     runtime = {}
-    for key in ("LLM_MODE", "LLM_MODEL", "LLM_API_BASE", "EMBEDDING_MODE", "EMBEDDING_MODEL", "EMBEDDING_API_BASE"):
+    for key in ("LLM_MODE", "LLM_MODEL", "LLM_API_BASE", "EMBEDDING_MODE", "EMBEDDING_MODEL", "EMBEDDING_API_BASE",
+                "LLM_INPUT_USD_PER_MILLION", "LLM_OUTPUT_USD_PER_MILLION", "EMBEDDING_USD_PER_MILLION"):
         value = os.getenv(key, values.get(key))
         if value and key.endswith("API_BASE"):
             url = urlsplit(value)
