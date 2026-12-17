@@ -137,6 +137,7 @@ docker compose exec agent python -m nimbus.client chat demo 'Проверь фа
 | Что | Где |
 |---|---|
 | Условие и входные данные | [ASSIGNMENT.md](ASSIGNMENT.md) и [data/](data/) |
+| Зафиксированная версия исходников | [VERSION.json](VERSION.json): Git-коммит и контрольный отпечаток файлов |
 | API агента, цикл выбора инструментов и клиент | [nimbus/api/agent.py](nimbus/api/agent.py), [nimbus/agent/engine.py](nimbus/agent/engine.py), [nimbus/client.py](nimbus/client.py) |
 | API тарифа, статуса и обращений | [nimbus/api/domain.py](nimbus/api/domain.py) |
 | Индексация, поиск и память | [nimbus/agent/retrieval.py](nimbus/agent/retrieval.py), [nimbus/seed.py](nimbus/seed.py) |
